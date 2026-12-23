@@ -22,10 +22,10 @@ if [[ -z "$PROJECT_ID" || "$PROJECT_ID" == "your-gcp-project-id" ]]; then
   exit 1
 fi
 
-echo "==> This will permanently remove:"
+echo "==> This will permanently delete all test resources to stop hourly GCP billing:"
 echo "    - Helm release: ${NIM_RELEASE_NAME} (namespace: ${NIM_NAMESPACE})"
-echo "    - Kubernetes namespace & PVCs: ${NIM_NAMESPACE}"
-echo "    - GKE cluster (and GPU node pool): ${CLUSTER_NAME} in ${ZONE} (project: ${PROJECT_ID})"
+echo "    - Kubernetes namespace & PVCs (100Gi persistent disk): ${NIM_NAMESPACE}"
+echo "    - GKE cluster + system & GPU node pools: ${CLUSTER_NAME} in ${ZONE} (project: ${PROJECT_ID})"
 echo ""
 
 if [[ "${1:-}" != "--yes" && "${1:-}" != "-y" ]]; then
@@ -37,27 +37,49 @@ if [[ "${1:-}" != "--yes" && "${1:-}" != "-y" ]]; then
 fi
 
 echo ""
-echo "==> 1/4 Uninstalling Helm release '${NIM_RELEASE_NAME}' (if present)..."
-if command -v helm >/dev/null 2>&1; then
-  helm uninstall "$NIM_RELEASE_NAME" -n "$NIM_NAMESPACE" >/dev/null 2>&1 || true
+echo "==> 1/5 Fetching cluster credentials (so PVCs/disks can be cleanly released)..."
+if gcloud container clusters describe "$CLUSTER_NAME" --project="$PROJECT_ID" --zone="$ZONE" >/dev/null 2>&1; then
+  gcloud container clusters get-credentials "$CLUSTER_NAME" \
+    --project="$PROJECT_ID" \
+    --zone="$ZONE" || true
+
+  echo ""
+  echo "==> 2/5 Uninstalling Helm release '${NIM_RELEASE_NAME}' (if present)..."
+  if command -v helm >/dev/null 2>&1; then
+    helm uninstall "$NIM_RELEASE_NAME" -n "$NIM_NAMESPACE" >/dev/null 2>&1 || true
+  fi
+
+  echo ""
+  echo "==> 3/5 Deleting Kubernetes namespace '${NIM_NAMESPACE}' to delete PVCs/GCP disks..."
+  if command -v kubectl >/dev/null 2>&1; then
+    kubectl delete namespace "$NIM_NAMESPACE" --ignore-not-found=true --wait=true --timeout=180s || true
+  fi
+
+  echo ""
+  echo "==> 4/5 Deleting GKE cluster '${CLUSTER_NAME}' (and GPU node pool) in zone '${ZONE}'..."
+  gcloud container clusters delete "$CLUSTER_NAME" \
+    --project="$PROJECT_ID" \
+    --zone="$ZONE" \
+    --quiet
+else
+  echo "    Cluster '${CLUSTER_NAME}' not found in zone '${ZONE}' (already deleted)."
 fi
 
 echo ""
-echo "==> 2/4 Deleting Kubernetes namespace '${NIM_NAMESPACE}' to release PVCs/disks..."
-if command -v kubectl >/dev/null 2>&1; then
-  kubectl delete namespace "$NIM_NAMESPACE" --ignore-not-found=true --wait=true --timeout=180s || true
-fi
-
-echo ""
-echo "==> 3/4 Deleting GKE cluster '${CLUSTER_NAME}' in zone '${ZONE}'..."
-gcloud container clusters delete "$CLUSTER_NAME" \
-  --project="$PROJECT_ID" \
-  --zone="$ZONE" \
-  --quiet
-
-echo ""
-echo "==> 4/4 Cleaning up downloaded local Helm chart archives..."
+echo "==> 5/5 Cleaning up local chart files and verifying no billable resources remain..."
 rm -f nim-llm-*.tgz
 
 echo ""
-echo "==> Cleanup complete! All GKE cluster and NIM resources have been removed."
+echo "--- Remaining GKE clusters in project '${PROJECT_ID}' ---"
+gcloud container clusters list --project="$PROJECT_ID" || true
+
+echo ""
+echo "--- Remaining Compute VMs in zone '${ZONE}' ---"
+gcloud compute instances list --project="$PROJECT_ID" --filter="zone:(${ZONE})" || true
+
+echo ""
+echo "--- Remaining Persistent Disks in zone '${ZONE}' ---"
+gcloud compute disks list --project="$PROJECT_ID" --filter="zone:(${ZONE})" || true
+
+echo ""
+echo "==> Cleanup complete! Verify the lists above are empty so no hourly charges continue."

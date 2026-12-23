@@ -140,13 +140,18 @@ Always remove the deployment and GKE cluster when done to avoid ongoing GPU and 
 ### What the Delete Script Runs (Manual Equivalent)
 
 ```bash
+# 0. Ensure kubectl is pointed at the cluster (works even in a new Cloud Shell session)
+gcloud container clusters get-credentials "${CLUSTER_NAME:-nim-demo}" \
+  --project="${PROJECT_ID}" \
+  --zone="${ZONE:-us-central1-a}"
+
 # 1. Uninstall the NVIDIA NIM Helm release
 helm uninstall my-nim -n nim
 
-# 2. Delete the nim namespace (releases PVCs / GCP persistent disks cleanly)
+# 2. Delete the nim namespace (releases the 100Gi PVC / GCP persistent disk cleanly)
 kubectl delete namespace nim --ignore-not-found=true --wait=true
 
-# 3. Delete the GKE cluster and GPU node pool
+# 3. Delete the GKE cluster and GPU node pool (stops all hourly GKE + GPU VM billing)
 gcloud container clusters delete "${CLUSTER_NAME:-nim-demo}" \
   --project="${PROJECT_ID}" \
   --zone="${ZONE:-us-central1-a}" \
@@ -154,4 +159,9 @@ gcloud container clusters delete "${CLUSTER_NAME:-nim-demo}" \
 
 # 4. Remove downloaded local Helm chart archive
 rm -f nim-llm-*.tgz
+
+# 5. Verify zero remaining clusters, GPU VMs, or orphaned disks in the zone
+gcloud container clusters list --project="${PROJECT_ID}"
+gcloud compute instances list --project="${PROJECT_ID}" --filter="zone:(${ZONE:-us-central1-a})"
+gcloud compute disks list --project="${PROJECT_ID}" --filter="zone:(${ZONE:-us-central1-a})"
 ```

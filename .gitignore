@@ -1,0 +1,14 @@
+# Secrets & local environment overrides (NEVER commit real keys)
+.env
+.env.local
+*.secret.yaml
+
+# Downloaded NVIDIA NIM Helm chart archives and unpacked directories
+nim-llm-*.tgz
+nim-llm/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,37 @@
+# Custom Helm values for deploying NVIDIA NIM on GKE
+# Reference: https://codelabs.developers.google.com/codelabs/nvidia-nim-google-cloud
+# Model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+
+image:
+  repository: "nvcr.io/nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+model:
+  # Name of the Kubernetes generic Secret in the target namespace containing key NGC_API_KEY
+  ngcAPISecret: ngc-api
+
+imagePullSecrets:
+  # Name of the Kubernetes docker-registry Secret for nvcr.io
+  - name: registry-secret
+
+persistence:
+  enabled: true
+  storageClass: "premium-rwo"
+  accessMode: ReadWriteOnce
+  size: 100Gi
+
+# Shared memory for multimodal / tensor-parallel inference
+shmSize: 32Gi
+
+resources:
+  limits:
+    nvidia.com/gpu: 2
+  requests:
+    nvidia.com/gpu: 2
+
+# Ensure pods can schedule onto GKE's tainted GPU node pool
+tolerations:
+  - key: "nvidia.com/gpu"
+    operator: "Exists"
+    effect: "NoSchedule"
